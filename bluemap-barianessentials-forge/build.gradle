@@ -1,0 +1,62 @@
+buildscript {
+    repositories {
+        mavenCentral()
+        maven { url = 'https://maven.minecraftforge.net/' }
+    }
+    dependencies {
+        classpath 'net.minecraftforge.gradle:ForgeGradle:6.0.29'
+    }
+}
+
+plugins {
+    id 'java-library'
+}
+apply plugin: 'net.minecraftforge.gradle'
+
+def mcVersion = rootProject.property('minecraft_1_20_version')
+def forgeVersion = rootProject.property('forge_1_20_version')
+def bluemapVersion = rootProject.property('bluemap_api_version')
+def modId = rootProject.property('mod_id')
+def modName = rootProject.property('mod_name')
+def modAuthor = rootProject.property('mod_author')
+def modLicense = rootProject.property('mod_license')
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+minecraft {
+    mappings channel: 'official', version: mcVersion
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${mcVersion}-${forgeVersion}"
+    implementation project(':bluemap-barianessentials-core')
+    compileOnly "com.github.BlueMap-Minecraft:BlueMapAPI:${bluemapVersion}"
+}
+
+processResources {
+    inputs.property 'version', project.version
+    inputs.property 'mod_id', modId
+    inputs.property 'mod_name', modName
+    inputs.property 'mod_author', modAuthor
+    inputs.property 'mod_license', modLicense
+
+    filesMatching('META-INF/mods.toml') {
+        expand([
+            'version': project.version,
+            'mod_id': modId,
+            'mod_name': modName,
+            'mod_author': modAuthor,
+            'mod_license': modLicense
+        ])
+    }
+}
+
+jar {
+    archiveClassifier.set('')
+    archiveFileName.set("BlueMap-barian-essentials-forge-${mcVersion}-${project.version}.jar")
+    from project(':bluemap-barianessentials-core').sourceSets.main.output
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
