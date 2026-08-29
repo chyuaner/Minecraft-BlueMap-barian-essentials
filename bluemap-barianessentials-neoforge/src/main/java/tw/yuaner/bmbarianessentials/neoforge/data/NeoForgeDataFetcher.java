@@ -1,7 +1,5 @@
 package tw.yuaner.bmbarianessentials.neoforge.data;
 
-import com.barianesss.essentialsforge.data.DataManager;
-import com.barianesss.essentialsforge.data.ServerDataManager;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -17,6 +15,8 @@ import tw.yuaner.bmbarianessentials.core.model.WarpEntry;
 
 import java.io.File;
 import java.io.FileReader;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.*;
 
 public class NeoForgeDataFetcher implements IEssentialsDataProvider {
@@ -39,22 +39,31 @@ public class NeoForgeDataFetcher implements IEssentialsDataProvider {
         if (server == null) return Collections.emptyList();
         List<WarpEntry> warps = new ArrayList<>();
 
+        // 1. Try reflection to ServerDataManager.getServerData().warps
         try {
-            ServerDataManager.ServerData serverData = ServerDataManager.getServerData();
-            if (serverData != null && serverData.warps != null && !serverData.warps.isEmpty()) {
-                for (Map.Entry<String, DataManager.TeleportPos> entry : serverData.warps.entrySet()) {
-                    DataManager.TeleportPos pos = entry.getValue();
-                    if (pos != null) {
-                        warps.add(new WarpEntry(entry.getKey(), pos.dimension, pos.x, pos.y, pos.z));
+            Class<?> serverDataManagerClz = Class.forName("com.barianesss.essentialsforge.data.ServerDataManager");
+            Method getServerDataMethod = serverDataManagerClz.getMethod("getServerData");
+            Object serverData = getServerDataMethod.invoke(null);
+            if (serverData != null) {
+                Field warpsField = serverData.getClass().getField("warps");
+                Object warpsObj = warpsField.get(serverData);
+                if (warpsObj instanceof Map<?, ?> warpsMap && !warpsMap.isEmpty()) {
+                    for (Map.Entry<?, ?> entry : warpsMap.entrySet()) {
+                        String name = String.valueOf(entry.getKey());
+                        Object pos = entry.getValue();
+                        if (pos != null) {
+                            WarpEntry warp = extractWarp(name, pos);
+                            if (warp != null) warps.add(warp);
+                        }
                     }
+                    return warps;
                 }
-                return warps;
             }
         } catch (Throwable t) {
-            LOGGER.debug("Direct ServerDataManager warp access failed, trying disk fallback: {}", t.getMessage());
+            LOGGER.debug("Direct ServerDataManager reflection failed: {}", t.getMessage());
         }
 
-        // Disk fallback
+        // 2. Disk fallback from server_data.json
         File serverDataFile = new File(getEssentialsDataDir(), "server_data.json");
         if (serverDataFile.exists()) {
             try (FileReader reader = new FileReader(serverDataFile)) {
@@ -83,22 +92,31 @@ public class NeoForgeDataFetcher implements IEssentialsDataProvider {
         if (server == null) return Collections.emptyList();
         List<WarpEntry> dimWarps = new ArrayList<>();
 
+        // 1. Try reflection to ServerDataManager.getServerData().dimWarps
         try {
-            ServerDataManager.ServerData serverData = ServerDataManager.getServerData();
-            if (serverData != null && serverData.dimWarps != null && !serverData.dimWarps.isEmpty()) {
-                for (Map.Entry<String, DataManager.TeleportPos> entry : serverData.dimWarps.entrySet()) {
-                    DataManager.TeleportPos pos = entry.getValue();
-                    if (pos != null) {
-                        dimWarps.add(new WarpEntry(entry.getKey(), pos.dimension, pos.x, pos.y, pos.z));
+            Class<?> serverDataManagerClz = Class.forName("com.barianesss.essentialsforge.data.ServerDataManager");
+            Method getServerDataMethod = serverDataManagerClz.getMethod("getServerData");
+            Object serverData = getServerDataMethod.invoke(null);
+            if (serverData != null) {
+                Field dimWarpsField = serverData.getClass().getField("dimWarps");
+                Object dimWarpsObj = dimWarpsField.get(serverData);
+                if (dimWarpsObj instanceof Map<?, ?> dimWarpsMap && !dimWarpsMap.isEmpty()) {
+                    for (Map.Entry<?, ?> entry : dimWarpsMap.entrySet()) {
+                        String name = String.valueOf(entry.getKey());
+                        Object pos = entry.getValue();
+                        if (pos != null) {
+                            WarpEntry warp = extractWarp(name, pos);
+                            if (warp != null) dimWarps.add(warp);
+                        }
                     }
+                    return dimWarps;
                 }
-                return dimWarps;
             }
         } catch (Throwable t) {
-            LOGGER.debug("Direct ServerDataManager dimWarps access failed, trying disk fallback: {}", t.getMessage());
+            LOGGER.debug("Direct ServerDataManager dimWarps reflection failed: {}", t.getMessage());
         }
 
-        // Disk fallback
+        // 2. Disk fallback from server_data.json
         File serverDataFile = new File(getEssentialsDataDir(), "server_data.json");
         if (serverDataFile.exists()) {
             try (FileReader reader = new FileReader(serverDataFile)) {
@@ -129,20 +147,7 @@ public class NeoForgeDataFetcher implements IEssentialsDataProvider {
 
         if (onlinePlayersOnly) {
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-                try {
-                    DataManager.PlayerData data = DataManager.getPlayerData(player.getUUID());
-                    if (data != null && data.homes != null) {
-                        String playerName = player.getGameProfile().getName();
-                        for (Map.Entry<String, DataManager.TeleportPos> entry : data.homes.entrySet()) {
-                            DataManager.TeleportPos pos = entry.getValue();
-                            if (pos != null) {
-                                homes.add(new HomeEntry(entry.getKey(), playerName, player.getUUID(), pos.dimension, pos.x, pos.y, pos.z));
-                            }
-                        }
-                    }
-                } catch (Throwable t) {
-                    LOGGER.warn("Failed to get online homes for player {}: {}", player.getName().getString(), t.getMessage());
-                }
+                fetchHomesForPlayer(player.getUUID(), player.getGameProfile().getName(), homes);
             }
         } else {
             File dataDir = getEssentialsDataDir();
@@ -155,16 +160,7 @@ public class NeoForgeDataFetcher implements IEssentialsDataProvider {
                         try {
                             UUID uuid = UUID.fromString(uuidStr);
                             String playerName = resolvePlayerName(uuid);
-
-                            DataManager.PlayerData data = DataManager.getPlayerData(uuid);
-                            if (data != null && data.homes != null) {
-                                for (Map.Entry<String, DataManager.TeleportPos> entry : data.homes.entrySet()) {
-                                    DataManager.TeleportPos pos = entry.getValue();
-                                    if (pos != null) {
-                                        homes.add(new HomeEntry(entry.getKey(), playerName, uuid, pos.dimension, pos.x, pos.y, pos.z));
-                                    }
-                                }
-                            }
+                            fetchHomesForPlayer(uuid, playerName, homes);
                         } catch (Exception e) {
                             LOGGER.debug("Skipping invalid player file {}: {}", fileName, e.getMessage());
                         }
@@ -174,6 +170,86 @@ public class NeoForgeDataFetcher implements IEssentialsDataProvider {
         }
 
         return homes;
+    }
+
+    private void fetchHomesForPlayer(UUID uuid, String playerName, List<HomeEntry> homes) {
+        // 1. Try reflection on DataManager.getPlayerData(uuid)
+        try {
+            Class<?> dataManagerClz = Class.forName("com.barianesss.essentialsforge.data.DataManager");
+            Method getPlayerDataMethod = dataManagerClz.getMethod("getPlayerData", UUID.class);
+            Object playerData = getPlayerDataMethod.invoke(null, uuid);
+            if (playerData != null) {
+                Field homesField = playerData.getClass().getField("homes");
+                Object homesObj = homesField.get(playerData);
+                if (homesObj instanceof Map<?, ?> homesMap && !homesMap.isEmpty()) {
+                    for (Map.Entry<?, ?> entry : homesMap.entrySet()) {
+                        String homeName = String.valueOf(entry.getKey());
+                        Object pos = entry.getValue();
+                        if (pos != null) {
+                            HomeEntry home = extractHome(homeName, playerName, uuid, pos);
+                            if (home != null) homes.add(home);
+                        }
+                    }
+                    return;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        // 2. Disk fallback from <UUID>.json
+        File playerFile = new File(getEssentialsDataDir(), uuid + ".json");
+        if (playerFile.exists()) {
+            try (FileReader reader = new FileReader(playerFile)) {
+                JsonObject root = GSON.fromJson(reader, JsonObject.class);
+                if (root != null && root.has("homes")) {
+                    JsonObject homesObj = root.getAsJsonObject("homes");
+                    for (Map.Entry<String, JsonElement> entry : homesObj.entrySet()) {
+                        JsonObject posObj = entry.getValue().getAsJsonObject();
+                        String dim = posObj.has("dimension") ? posObj.get("dimension").getAsString() : "minecraft:overworld";
+                        double x = posObj.get("x").getAsDouble();
+                        double y = posObj.get("y").getAsDouble();
+                        double z = posObj.get("z").getAsDouble();
+                        homes.add(new HomeEntry(entry.getKey(), playerName, uuid, dim, x, y, z));
+                    }
+                }
+            } catch (Exception e) {
+                LOGGER.debug("Failed to read homes for {} from file: {}", uuid, e.getMessage());
+            }
+        }
+    }
+
+    private WarpEntry extractWarp(String name, Object posObj) {
+        try {
+            Field dimField = posObj.getClass().getField("dimension");
+            Field xField = posObj.getClass().getField("x");
+            Field yField = posObj.getClass().getField("y");
+            Field zField = posObj.getClass().getField("z");
+
+            String dim = (String) dimField.get(posObj);
+            double x = xField.getDouble(posObj);
+            double y = yField.getDouble(posObj);
+            double z = zField.getDouble(posObj);
+            return new WarpEntry(name, dim, x, y, z);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private HomeEntry extractHome(String homeName, String playerName, UUID uuid, Object posObj) {
+        try {
+            Field dimField = posObj.getClass().getField("dimension");
+            Field xField = posObj.getClass().getField("x");
+            Field yField = posObj.getClass().getField("y");
+            Field zField = posObj.getClass().getField("z");
+
+            String dim = (String) dimField.get(posObj);
+            double x = xField.getDouble(posObj);
+            double y = yField.getDouble(posObj);
+            double z = zField.getDouble(posObj);
+            return new HomeEntry(homeName, playerName, uuid, dim, x, y, z);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private String resolvePlayerName(UUID uuid) {

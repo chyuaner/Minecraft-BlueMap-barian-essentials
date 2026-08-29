@@ -24,7 +24,6 @@ neoForge {
 dependencies {
     implementation(project(":bluemap-barianessentials-core"))
     compileOnly("com.github.BlueMap-Minecraft:BlueMapAPI:$bluemapVersion")
-    compileOnly(files("${rootDir}/libs/essentialsforge-1.0.0.jar"))
 }
 
 tasks {
